@@ -660,7 +660,7 @@ const FIREBASE_CONFIG = {
 /* Collections get this prefix so they never clash with the league app's data */
 const COLLECTION_PREFIX = "shuttleSplit_";
 /* App version shown in Team → About */
-const APP_VERSION = "4.26.0", APP_BUILD = "22 Nov 2026";
+const APP_VERSION = "4.27.0", APP_BUILD = "22 Nov 2026";
 /* Owner of the main group (the link without ?g=) */
 const LEGACY_OWNER = "pavankaki.cool@gmail.com";
 /* Starting player list, used only until the first save */
@@ -1662,13 +1662,15 @@ function openBillSend0(){
 }
 /* "Manju (+guests 2)": the inviter carries their guests' shares */
 const withGuests=(n,G)=>(G&&G.length)?n+' (+guests '+G.length+')':n;
+/* how a bill row settles: wallet credit from before these days is used first; earlier dues are added */
+function payAdj(r,R,L){L=L||ledger(r.p);const first0=R.days.length?R.days.map(d=>d.date).sort()[0]:'',B=first0?ledger(r.p,first0):{credit:0},used=Math.min(B.credit||0,r.total),earlier=Math.max(0,r2(L.due-r.total));return{used:r2(used),earlier,pay:Math.max(0,r2(L.due)),left:r2(Math.max(0,(B.credit||0)-r.total))}}
 function personRow(r,R,L){
   const days=r.cells.map((x,i)=>x===null?null:esc(dlabel(R.days[i].date,{weekday:'short'}))+' '+inr(x)).filter(Boolean).join(' · ');
   const earlier=Math.max(0,r2(L.due-r.total)),paidPart=L.due>0&&L.due<r.total?r2(r.total-L.due):0;
   let status;
   if(L.due<=0)status=`<span class="ok-chip">${ic('check')}Paid</span>`;
   else status=`<button class="paybtn${earlier?' red':''}" data-pay="${esc(r.p)}">Pay ${inr(L.due)}</button>`;
-  const note=earlier?`<span class="flag">incl. ${inr(earlier)} earlier dues</span>`:paidPart?`<span class="note-ok">${inr(paidPart)} already paid</span>`:'';
+  const A=payAdj(r,R,L);const note=earlier?`<span class="flag">incl. ${inr(earlier)} earlier dues</span>`:A.used?`<span class="note-ok">💚 ${inr(A.used)} from wallet${A.left?' · '+inr(A.left)+' left':''}</span>`:paidPart?`<span class="note-ok">${inr(paidPart)} already paid</span>`:'';
   return`<div class="prow2">${ini(r.p)}
     <button class="pinfo" data-who="${esc(r.p)}"><b>${esc(withGuests(r.p,r.guests))}${earlier?'<i class="dotred"></i>':''}</b><small>${days}${(r.guests||[]).length?`<br>👥 incl. ${esc(r.guests.join(', '))}`:''}</small></button>
     <div class="pright"><b>${inr(r.total)}</b>${status}</div>
@@ -1853,14 +1855,16 @@ function posterCaption(R){return fillTpl(tplOf(PRE()?'billPre':'bill'),billVars(
 function payText(R){
   const L=['🏸 *'+(S.groupName||'Badminton')+' — Payouts*',R.days.map(d=>dlabel(d.date)).join(' | '),''];
   R.rows.forEach(r=>{if(PRE()){const w=wallet(r.p);L.push('• '+r.p+' – *'+inr(r.total)+'* deducted · wallet '+(w.bal<0?'−':'')+inr(Math.abs(w.bal))+(w.low?' 🔋 please load '+inr(w.need):''));return}
-    const g=ledger(r.p),e=Math.max(0,r2(g.due-r.total));L.push('• '+withGuests(r.p,r.guests)+' – *'+inr(r.total)+'*'+(g.due<=0?(g.credit?' 💚 covered · credit +'+inr(g.credit):' ✅ paid'):e?' ⚠️ +'+inr(e)+' earlier = '+inr(g.due):g.spent&&g.due<r.total?' → pays '+inr(g.due)+' after expenses':''))});L.push('');
+    const g=ledger(r.p),A=payAdj(r,R,g);L.push('• '+withGuests(r.p,r.guests)+' – '+inr(r.total)+(A.used?' · 💚 wallet −'+inr(A.used):'')+(A.earlier?' · ⚠️ +'+inr(A.earlier)+' earlier':'')+(g.due<=0?(A.used>=r.total?' → *covered by wallet* ✅'+(g.credit?' (+'+inr(g.credit)+' left)':''):' ✅ *paid*'+(g.credit?' · credit +'+inr(g.credit):'')):' → *pay '+inr(g.due)+'*'))});
+  if(R.rows.some(r=>payAdj(r,R).used))L.push('','💚 _Wallet credit (extra paid earlier) is used automatically. Only the “pay” amount is due._');L.push('');
   R.days.forEach((d,i)=>{const c=R.calcs[i];L.push('📅 *'+dlabel(d.date)+'* · '+c.n+' players');
     L.push('   Court: '+fmtH(d.hours)+' h × '+inr(d.rate)+' = '+inr(c.court)+' → '+inr(c.cEach)+' each');
     if(c.shuttle)L.push('   Shuttles: '+inr(c.shuttle)+' ÷ '+c.shN+' → '+inr(c.sEach)+' each');
     if(c.drinks)L.push('   Drinks & others: '+drinksParts(c).join(' · ')+((getDay(d.date).items||[]).length?' ('+getDay(d.date).items.filter(i=>i.amt).map(i=>(i.what||'item')+' '+inr(i.amt)).join(', ')+')':''));
     Object.entries(c.spent||{}).forEach(([n,sp])=>L.push('   💚 '+n+' paid '+sp.what.join(', ')+' → credited'));});
   const spT=r2(R.calcs.reduce((a,c)=>a+Object.values(c.spent||{}).reduce((x,y)=>x+y.amt,0),0));
-  L.push('');L.push(spT?'💰 *Total '+inr(R.total)+'* · already paid by players '+inr(spT)+' → *to collect '+inr(Math.max(0,r2(R.total-spT)))+'*':'💰 *Total to collect: '+inr(R.total)+'*');
+  const wU=PRE()?0:r2(R.rows.reduce((a,r)=>a+payAdj(r,R).used,0)),col2=Math.max(0,r2(R.total-spT-wU));
+  L.push('');L.push(spT||wU?'💰 *Total '+inr(R.total)+'*'+(spT?' · already paid by players '+inr(spT):'')+(wU?' · 💚 from wallets '+inr(wU):'')+' → *to collect '+inr(col2)+'*':'💰 *Total to collect: '+inr(R.total)+'*');
   if(S.upiId)L.push('📲 Pay by UPI: '+S.upiId+(S.upiName?' ('+S.upiName+')':''));
   L.push('📊 Your dues & pay: '+appLink('payouts'));L.push('✅ Once paid, tap “I’ve paid” in My wallet so it can be confirmed. Thank you! 💚');return L.join('\n');
 }
@@ -2012,19 +2016,23 @@ async function drawPoster(R){
   let y=heroH;g.fillStyle=sk.pop;g.fillRect(0,y,W,96);g.fillStyle=sk.popInk;g.font='800 30px '+F;
   fit(g,R.days.map(d=>dlabel(d.date,{weekday:'short',day:'numeric',month:'short'})).join('   ·   '),P,y+60,W-P*2);
   y=tableTop;
-  const nameW=multi?330:560,totW=multi?190:0,dayW=(W-P*2-nameW-totW)/nd;
+  const ADJ=R.rows.map(r=>PRE()?{used:0,earlier:0,due:0}:({...payAdj(r,R),due:ledger(r.p).due})),payW=PRE()?0:180,nameW=multi?300:460,totW=multi?160:0,dayW=(W-P*2-nameW-totW-payW)/nd;
   g.save();rr(g,P,y,W-P*2,thH+(R.rows.length+1)*rowH,22);g.clip();
   g.fillStyle=acc;g.fillRect(P,y,W-P*2,thH);
   g.fillStyle=sk.ink;g.font='800 22px '+F;g.textAlign='left';g.fillText('NAME',P+28,y+52);
   R.days.forEach((d,i)=>{const cx=P+nameW+dayW*i+dayW/2;g.textAlign='center';g.font='800 22px '+F;g.fillText(dlabel(d.date,{day:'numeric',month:'short'}).toUpperCase(),cx,y+42);g.font='600 17px '+F;g.globalAlpha=.8;g.fillText(dlabel(d.date,{weekday:'short'})+' · '+R.calcs[i].n+' players',cx,y+66);g.globalAlpha=1});
-  if(multi){g.textAlign='center';g.font='800 22px '+F;g.fillText('TOTAL',W-P-totW/2,y+52)}
+  if(multi){g.textAlign='center';g.font='800 22px '+F;g.fillText('TOTAL',W-P-payW-totW/2,y+52)}
+  if(payW){g.textAlign='center';g.font='800 22px '+F;g.fillText('TO PAY',W-P-payW/2,y+42);g.font='600 16px '+F;g.globalAlpha=.8;g.fillText('after wallet',W-P-payW/2,y+66);g.globalAlpha=1}
   y+=thH;
   R.rows.forEach((r,ri)=>{g.fillStyle=ri%2?soft:'#FFFFFF';g.fillRect(P,y,W-P*2,rowH);
-    g.fillStyle='#101828';g.textAlign='left';g.font='700 27px '+F;fit(g,r.p,P+28,y+39,nameW-40);
+    const A=ADJ[ri],sub=A.used?'💚 −₹'+A.used+' wallet':A.earlier?'⚠️ +₹'+A.earlier+' earlier':'';
+    g.fillStyle='#101828';g.textAlign='left';g.font='700 27px '+F;fit(g,r.p,P+28,y+(sub?31:39),nameW-40);if(sub){g.font='700 17px '+F;g.fillStyle=A.used?'#067647':'#B42318';fit(g,sub,P+28,y+53,nameW-40)}
     g.textAlign='center';g.font='600 27px '+F;r.cells.forEach((x,i)=>{g.fillStyle=x===null?'#98A2B3':'#101828';g.fillText(x===null?'–':'₹'+x,P+nameW+dayW*i+dayW/2,y+39)});
-    if(multi){g.fillStyle=acc;g.font='800 28px '+F;g.fillText('₹'+r.total,W-P-totW/2,y+40)}y+=rowH});
+    if(multi){g.fillStyle='#475467';g.font='700 26px '+F;g.fillText('₹'+r.total,W-P-payW-totW/2,y+40)}
+    g.font='800 28px '+F;if(!payW){}else if(A.due<=0){g.fillStyle='#067647';g.fillText(A.used?'Wallet ✓':'Paid ✓',W-P-payW/2,y+40)}else{g.fillStyle=acc;g.fillText('₹'+A.due,W-P-payW/2,y+40)}y+=rowH});
   g.fillStyle=mix(acc,'#FFFFFF',.14);g.fillRect(P,y,W-P*2,rowH);g.fillStyle='#101828';g.textAlign='left';g.font='800 24px '+F;g.fillText('TOTAL',P+28,y+39);
-  g.textAlign='center';R.calcs.forEach((c,i)=>g.fillText('₹'+c.collected.toLocaleString('en-IN'),P+nameW+dayW*i+dayW/2,y+39));if(multi){g.fillStyle=acc;g.fillText('₹'+R.total.toLocaleString('en-IN'),W-P-totW/2,y+39)}
+  g.textAlign='center';R.calcs.forEach((c,i)=>g.fillText('₹'+c.collected.toLocaleString('en-IN'),P+nameW+dayW*i+dayW/2,y+39));if(multi){g.fillStyle='#475467';g.fillText('₹'+R.total.toLocaleString('en-IN'),W-P-payW-totW/2,y+39)}
+  if(payW)g.fillStyle=acc,g.fillText('₹'+r2(ADJ.reduce((a,x)=>a+Math.max(0,x.due),0)).toLocaleString('en-IN'),W-P-payW/2,y+39);
   g.restore();g.strokeStyle='#E4E7EC';g.lineWidth=2;rr(g,P,tableTop,W-P*2,thH+(R.rows.length+1)*rowH,22);g.stroke();
   y+=rowH+44;
   const cw=(W-P*2-18*(cols-1))/cols;
@@ -2039,8 +2047,9 @@ async function drawPoster(R){
   y+=crow*(cardH+18)+8;
   g.fillStyle=acc;rr(g,P,y,W-P*2,160,26);g.fill();
   g.fillStyle=sk.ink;g.textAlign='left';g.font='800 24px '+F;g.fillText('TOTAL TO COLLECT',P+36,y+70);
-  g.globalAlpha=.8;g.font='600 20px '+F;g.fillText('Cost ₹'+R.actual.toLocaleString('en-IN',{maximumFractionDigits:2})+(R.total>R.actual?' · rounded up per head':''),P+36,y+106);g.globalAlpha=1;
-  g.textAlign='right';g.fillStyle=sk.pop===acc?sk.ink:sk.pop;g.font='800 84px '+F;g.fillText('₹'+R.total.toLocaleString('en-IN'),W-P-36,y+112);
+  const wU=r2(ADJ.reduce((a,x)=>a+x.used,0));
+  g.globalAlpha=.8;g.font='600 20px '+F;g.fillText(wU?'Bill ₹'+R.total.toLocaleString('en-IN')+' · 💚 wallets −₹'+wU.toLocaleString('en-IN'):'Cost ₹'+R.actual.toLocaleString('en-IN',{maximumFractionDigits:2})+(R.total>R.actual?' · rounded up per head':''),P+36,y+106);g.globalAlpha=1;
+  g.textAlign='right';g.fillStyle=sk.pop===acc?sk.ink:sk.pop;g.font='800 84px '+F;g.fillText('₹'+r2(Math.max(0,R.total-wU)).toLocaleString('en-IN'),W-P-36,y+112);
   g.textAlign='center';g.fillStyle='#667085';g.font='600 24px '+F;g.fillText('Same court · Same people · Stronger together',W/2,H-42);
   return cv.toDataURL('image/png');
 }
