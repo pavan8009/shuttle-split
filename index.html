@@ -660,7 +660,7 @@ const FIREBASE_CONFIG = {
 /* Collections get this prefix so they never clash with the league app's data */
 const COLLECTION_PREFIX = "shuttleSplit_";
 /* App version shown in Team → About */
-const APP_VERSION = "4.27.0", APP_BUILD = "22 Nov 2026";
+const APP_VERSION = "4.28.0", APP_BUILD = "22 Nov 2026";
 /* Owner of the main group (the link without ?g=) */
 const LEGACY_OWNER = "pavankaki.cool@gmail.com";
 /* Starting player list, used only until the first save */
@@ -759,7 +759,7 @@ async function ensureAnon(){if(!auth)return null;await AUTH_READY;if(!auth.curre
 /* ---------- days & money ---------- */
 /* expenses someone paid now, to be shared at the next game day (e.g. drinks Santhosh paid this week) */
 const CARRY=()=>Array.isArray(S.carry)?S.carry:[];
-const AUTO_DEF={on:true,poll:{on:true,dow:1,at:'20:00'},remind:true,last:true,pass:true,game:true,thanks:true,dues:true,courts:true,guests:true,carry:true,house:true};
+const AUTO_DEF={on:true,poll:{on:true,dow:1,at:'20:00'},remind:true,last:true,pass:true,game:true,thanks:true,dues:true,courts:true,guests:true,carry:true,house:true,avo:true};
 const AUTO=()=>{const a=Object.assign({},AUTO_DEF,S.auto||{});a.poll=Object.assign({},AUTO_DEF.poll,(S.auto||{}).poll||{});return a};
 const autoOn=k=>{const a=AUTO();return a.on!==false&&!!a[k]};
 function carryAdd(it){S.carry=[...CARRY(),{id:'c'+Date.now().toString(36),what:norm(it.what)||'Drinks',amt:+it.amt||0,by:it.by||'',from:it.from||todayStr(),at:Date.now(),...(it.wd&&S.days[it.wd]?{wd:it.wd,who:whoOfDay(it.wd)}:{})}];saveConfig()}
@@ -890,7 +890,7 @@ function statement(name){
   allPays().forEach(x=>{if(nkey(x.name)!==k)return;const base={date:ymd(new Date(x.at||0)),at:x.at||0,amt:+x.amount||0,note:x.note||'',id:x.id};
     rows.push(x.kind==='adjust'?{...base,type:'adj'}:{...base,type:'pay',status:x.status,method:x.method,payer:x.payer||''})});
   rows.sort((a,b)=>a.at-b.at);let bal=0;
-  rows.forEach(r=>{if(r.type==='game'||r.type==='adj')bal+=r.amt;else if(r.type==='spent'||r.status==='confirmed')bal-=r.amt;r.bal=r2(bal)});
+  rows.forEach(r=>{if(r.type==='game'||(r.type==='adj'&&r.amt>0)){r.fromWallet=r2(Math.min(Math.max(0,-bal),r.amt))}if(r.type==='game'||r.type==='adj')bal+=r.amt;else if(r.type==='spent'||r.status==='confirmed')bal-=r.amt;r.bal=r2(bal)});
   /* oldest charges are cleared first by payments and credits */
   let pool=rows.filter(r=>(r.type==='pay'&&r.status==='confirmed')||r.type==='spent').reduce((a,r)=>a+r.amt,0)+rows.filter(r=>r.type==='adj'&&r.amt<0).reduce((a,r)=>a-r.amt,0);
   const unpaid=[];rows.filter(r=>r.type==='game'||(r.type==='adj'&&r.amt>0)).forEach(r=>{const use=Math.min(pool,r.amt);pool-=use;const left=r2(r.amt-use);if(left>0)unpaid.push({...r,left,part:use>0})});
@@ -902,20 +902,22 @@ function unpaidLine(x){if(PRE())return'• '+x.name+' – wallet *'+(x.bal<0?'�
 function statementText(name){const st=statement(name),L=ledger(name),out=['🏸 *'+(S.groupName||'Badminton Family')+'* · statement for *'+name+'*',''];
   st.rows.forEach(r=>{const d=dlabel(r.date,{day:'numeric',month:'short'});
     if(r.type==='game'&&!r.played)out.push(d+' · Shuttle share (group): '+inr(r.amt));
-    else if(r.type==='game')out.push(d+' · Game '+fmtH(r.hours)+' h: '+inr(r.amt)+' (court '+inr(r.court)+(r.shuttle?', shuttle '+inr(r.shuttle):'')+(r.drinks?', drinks & others '+inr(r.drinks):'')+(r.gAmt?', guests '+r.gList.join(' + '):'')+')');
+    else if(r.type==='game')out.push(d+' · Game '+fmtH(r.hours)+' h: '+inr(r.amt)+(r.fromWallet?' 💚 '+inr(r.fromWallet)+' from wallet':'')+' (court '+inr(r.court)+(r.shuttle?', shuttle '+inr(r.shuttle):'')+(r.drinks?', drinks & others '+inr(r.drinks):'')+(r.gAmt?', guests '+r.gList.join(' + '):'')+')');
     else if(r.type==='spent')out.push(d+' · You '+r.note.charAt(0).toLowerCase()+r.note.slice(1)+': −'+inr(r.amt)+' (credit)');
     else if(r.type==='adj')out.push(d+' · '+(r.amt>=0?'Extra charge':'Credit')+': '+(r.amt>=0?'':'−')+inr(Math.abs(r.amt))+(r.note?' – '+r.note:''));
     else out.push(d+' · Paid: −'+inr(r.amt)+(r.status!=='confirmed'?' (awaiting confirmation)':'')+(r.note?' – '+r.note:''))});
   out.push('',L.due?'*Balance due: '+inr(L.due)+'*':L.credit?'*Wallet credit: +'+inr(L.credit)+' 💚* (used against your next games)':'*Balance: Nil ✅*');
   if(L.due){if(S.upiId)out.push('📲 UPI: '+S.upiId);out.push('👉 Pay & check: '+appLink('payouts'));out.push('Already paid? Open the app → Payouts → My wallet → tap “I’ve paid” so it’s recorded. 🙏')}
   out.push('','Questions about any line? Just reply here 💚');return out.join('\n')}
+function statementLegend(a){const sp=a.spent||0;return`<p class="hint" style="margin:6px 16px 0">💚 <b>Wallet</b> = money paid${sp?' or spent for the group':''} beyond your games. It’s used automatically for your next games. <b>Due</b> = still to pay.</p>`}
+const balCell=b=>b>0?`<td style="color:var(--danger);white-space:nowrap">Due ${inr(b)}</td>`:b<0?`<td style="color:var(--ok);white-space:nowrap">💚 +${inr(-b)}</td>`:`<td style="color:var(--muted)">Settled</td>`;
 function statementHTML(name){const st=statement(name);if(!st.rows.length)return'';
   return`<div class="sub" style="padding-top:12px;border-top:1px solid var(--line2)"><span class="sublbl">Statement · every game and payment</span></div>
   <div class="tablewrap"><table class="btable"><thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
-  ${st.rows.map(r=>r.type==='game'?`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td>${r.played?'Game · '+fmtH(r.hours)+' h':r.shuttle?'Shuttle share':'Shared expense'}<small>${r.played?'Court '+inr(r.court):r.shuttle?'Group shuttles · didn’t play':'Didn’t play this day'}${r.shuttle?' · Shuttle '+inr(r.shuttle):''}${r.drinks?' · Others '+inr(r.drinks):''}${r.gAmt?' · 👥 '+esc(r.gList.join(', ')):''}</small></td><td>${inr(r.amt)}</td><td>${inr(r.bal)}</td></tr>`
-    :r.type==='spent'?`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td style="color:var(--ok)">Paid for the group<small>${esc(r.note)}</small></td><td style="color:var(--ok)">−${inr(r.amt)}</td><td>${inr(r.bal)}</td></tr>`
-    :r.type==='adj'?`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td style="color:${r.amt>=0?'var(--danger)':'var(--ok)'}">${r.amt>=0?'Extra charge':'Credit'}<small>${esc(r.note||'Adjustment')}</small></td><td style="color:${r.amt>=0?'var(--danger)':'var(--ok)'}">${r.amt>=0?'+':'−'}${inr(Math.abs(r.amt))}</td><td>${inr(r.bal)}</td></tr>`
-    :`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td style="color:${r.status==='confirmed'?'var(--ok)':'#B54708'}">${r.status==='confirmed'?'Paid':'Paid · awaiting confirmation'}<small>${r.method==='upi'?'UPI':r.method==='self'?'Own share':r.method==='manual'?'Marked received':esc(r.method||'')}${r.payer?' · paid by '+esc(r.payer):''}${r.note?' · '+esc(r.note):''}</small></td><td style="color:var(--ok)">−${inr(r.amt)}</td><td>${inr(r.bal)}</td></tr>`).join('')}
+  ${st.rows.map(r=>r.type==='game'?`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td>${r.played?'Game · '+fmtH(r.hours)+' h':r.shuttle?'Shuttle share':'Shared expense'}<small>${r.played?'Court '+inr(r.court):r.shuttle?'Group shuttles · didn’t play':'Didn’t play this day'}${r.shuttle?' · Shuttle '+inr(r.shuttle):''}${r.drinks?' · Others '+inr(r.drinks):''}${r.gAmt?' · 👥 '+esc(r.gList.join(', ')):''}${r.fromWallet?`<span style="display:block;color:var(--ok)">💚 ${inr(r.fromWallet)} paid from wallet</span>`:''}</small></td><td>${inr(r.amt)}</td>${balCell(r.bal)}</tr>`
+    :r.type==='spent'?`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td style="color:var(--ok)">Paid for the group<small>${esc(r.note)}</small></td><td style="color:var(--ok)">−${inr(r.amt)}</td>${balCell(r.bal)}</tr>`
+    :r.type==='adj'?`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td style="color:${r.amt>=0?'var(--danger)':'var(--ok)'}">${r.amt>=0?'Extra charge':'Credit'}<small>${esc(r.note||'Adjustment')}</small></td><td style="color:${r.amt>=0?'var(--danger)':'var(--ok)'}">${r.amt>=0?'+':'−'}${inr(Math.abs(r.amt))}</td>${balCell(r.bal)}</tr>`
+    :`<tr><td>${esc(dlabel(r.date,{day:'numeric',month:'short'}))}</td><td style="color:${r.status==='confirmed'?'var(--ok)':'#B54708'}">${r.status==='confirmed'?'Paid':'Paid · awaiting confirmation'}<small>${r.method==='upi'?'UPI':r.method==='self'?'Own share':r.method==='manual'?'Marked received':esc(r.method||'')}${r.payer?' · paid by '+esc(r.payer):''}${r.note?' · '+esc(r.note):''}</small></td><td style="color:var(--ok)">−${inr(r.amt)}</td>${balCell(r.bal)}</tr>`).join('')}
   </tbody></table></div>
   ${st.unpaid.length?`<div class="sub" style="padding-top:10px"><span class="sublbl" style="color:var(--danger)">Still unpaid</span>${st.unpaid.map(u=>`<div class="mix" style="justify-content:space-between"><span>${u.type==='adj'?'Extra charge'+(u.note?' · '+esc(u.note):''):esc(dlabel(u.date,{weekday:'short',day:'numeric',month:'short'}))}${u.part?' (balance)':''}</span><b style="color:var(--danger)">${inr(u.left)}</b></div>`).join('')}</div>`:''}`}
 const PRE=()=>S.model==='pre';
@@ -1864,6 +1866,8 @@ function payText(R){
     Object.entries(c.spent||{}).forEach(([n,sp])=>L.push('   💚 '+n+' paid '+sp.what.join(', ')+' → credited'));});
   const spT=r2(R.calcs.reduce((a,c)=>a+Object.values(c.spent||{}).reduce((x,y)=>x+y.amt,0),0));
   const wU=PRE()?0:r2(R.rows.reduce((a,r)=>a+payAdj(r,R).used,0)),col2=Math.max(0,r2(R.total-spT-wU));
+  const WB=PRE()?[]:allNames().map(n=>[n,ledger(n).credit]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  if(WB.length)L.push('','💚 *Wallet balances now:* '+WB.map(([n,c])=>first(n)+' +'+inr(c)).join(' · '));
   L.push('');L.push(spT||wU?'💰 *Total '+inr(R.total)+'*'+(spT?' · already paid by players '+inr(spT):'')+(wU?' · 💚 from wallets '+inr(wU):'')+' → *to collect '+inr(col2)+'*':'💰 *Total to collect: '+inr(R.total)+'*');
   if(S.upiId)L.push('📲 Pay by UPI: '+S.upiId+(S.upiName?' ('+S.upiName+')':''));
   L.push('📊 Your dues & pay: '+appLink('payouts'));L.push('✅ Once paid, tap “I’ve paid” in My wallet so it can be confirmed. Thank you! 💚');return L.join('\n');
@@ -1883,7 +1887,7 @@ function openWho(name,R){
   const bg=document.createElement('div');bg.className='sheet-bg';bg.id='whosheet';
   bg.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(name)} breakdown">
     <div class="grab"></div>
-    <div class="sheet-h">${ini(name)}<div><b>${esc(withGuests(name,G))}</b><small>${plural(rows.filter(x=>x.o.played!==false).length,'day')} played${rows.some(x=>x.o.played===false&&x.o.covers)?' · guests only on '+rows.filter(x=>x.o.played===false&&x.o.covers).length:''} · ${inr(total)} to pay${gsum?' · incl. '+inr(gsum)+' for guests':''}</small></div><button class="iconbtn" id="whoclose" aria-label="Close">${ic('x')}</button></div>
+    <div class="sheet-h">${ini(name)}<div><b>${esc(withGuests(name,G))}</b><small>${plural(rows.filter(x=>x.o.played!==false).length,'day')} played${rows.some(x=>x.o.played===false&&x.o.covers)?' · guests only on '+rows.filter(x=>x.o.played===false&&x.o.covers).length:''} · ${acc.due>=total||PRE()?inr(total)+' to pay':acc.due>0?inr(total)+' · '+inr(acc.due)+' to pay after wallet':inr(total)+' · covered by wallet 💚'}${gsum?' · incl. '+inr(gsum)+' for guests':''}</small></div><button class="iconbtn" id="whoclose" aria-label="Close">${ic('x')}</button></div>
     <div class="tablewrap"><table class="btable"><thead><tr><th>Day</th><th>Court</th><th>Shuttle</th><th>Others</th>${gsum?'<th>Guests</th>':''}<th>Total</th></tr></thead>
       <tbody>${rows.map(x=>`<tr><td>${esc(dlabel(x.d.date,{weekday:'short',day:'numeric'}))}</td>${cell(x.o.court)}${cell(x.o.shuttle)}${cell(x.o.drinks)}${gsum?cell(x.o.covers||0):''}<td class="t">${inr(x.o.total)}</td></tr>${Object.entries(x.o.coverAmt||{}).map(([g,a])=>`<tr class="grow2"><td colspan="${gsum?5:4}">↳ 👥 ${esc(gName(g))} <small>your guest</small></td><td class="t">${inr(a)}</td></tr>`).join('')}`).join('')}</tbody>
       <tfoot><tr><td>Total</td><td>${inr(sum('court'))}</td><td>${inr(sum('shuttle'))}</td><td>${inr(sum('drinks'))}</td>${gsum?`<td>${inr(gsum)}</td>`:''}<td class="t">${inr(total)}</td></tr></tfoot></table></div>
@@ -1896,7 +1900,8 @@ function openWho(name,R){
       <p class="hint">Each share is rounded up to the next rupee.</p></div>
     ${statementHTML(name)}
     <div class="acct"><div><span>All games so far</span><b>${inr(acc.charged)}</b></div><div class="good"><span>Paid</span><b>${inr(acc.paid)}</b></div>
-      <div><span>Waiting to confirm</span><b>${inr(acc.claimed)}</b></div><div class="${acc.due?'bad':'good'}"><span>Balance due</span><b>${acc.due?inr(acc.due):'Nil ✓'}</b></div></div>
+      <div><span>Waiting to confirm</span><b>${inr(acc.claimed)}</b></div><div class="${acc.due?'bad':'good'}"><span>${acc.due?'Balance due':acc.credit?'💚 Wallet credit':'Balance'}</span><b>${acc.due?inr(acc.due):acc.credit?'+'+inr(acc.credit):'Nil ✓'}</b></div></div>
+    ${statementLegend(acc)}
     <div class="card-f" style="display:grid;grid-template-columns:1fr 1fr">${acc.due?`<button class="btn primary full" style="grid-column:1/-1" id="whopay">${ic('rupee')}Pay ${inr(acc.due)}</button>`:''}<a class="btn wa" href="${waHref(lines.join('\n'))}" target="_blank" rel="noopener">${ic('chat')}WhatsApp</a><button class="btn line" id="whocopy">${ic('copy')}Copy</button></div>
   </div>`;
   document.body.appendChild(bg);document.body.style.overflow='hidden';
@@ -2029,7 +2034,7 @@ async function drawPoster(R){
     g.fillStyle='#101828';g.textAlign='left';g.font='700 27px '+F;fit(g,r.p,P+28,y+(sub?31:39),nameW-40);if(sub){g.font='700 17px '+F;g.fillStyle=A.used?'#067647':'#B42318';fit(g,sub,P+28,y+53,nameW-40)}
     g.textAlign='center';g.font='600 27px '+F;r.cells.forEach((x,i)=>{g.fillStyle=x===null?'#98A2B3':'#101828';g.fillText(x===null?'–':'₹'+x,P+nameW+dayW*i+dayW/2,y+39)});
     if(multi){g.fillStyle='#475467';g.font='700 26px '+F;g.fillText('₹'+r.total,W-P-payW-totW/2,y+40)}
-    g.font='800 28px '+F;if(!payW){}else if(A.due<=0){g.fillStyle='#067647';g.fillText(A.used?'Wallet ✓':'Paid ✓',W-P-payW/2,y+40)}else{g.fillStyle=acc;g.fillText('₹'+A.due,W-P-payW/2,y+40)}y+=rowH});
+    g.font='800 28px '+F;if(!payW){}else if(A.due<=0){const cl=ledger(r.p).credit;g.fillStyle='#067647';g.fillText(A.used?'Wallet ✓':'Paid ✓',W-P-payW/2,y+(cl?32:40));if(cl){g.font='700 17px '+F;g.fillText('💚 +₹'+cl+' left',W-P-payW/2,y+53)}}else{g.fillStyle=acc;g.fillText('₹'+A.due,W-P-payW/2,y+40)}y+=rowH});
   g.fillStyle=mix(acc,'#FFFFFF',.14);g.fillRect(P,y,W-P*2,rowH);g.fillStyle='#101828';g.textAlign='left';g.font='800 24px '+F;g.fillText('TOTAL',P+28,y+39);
   g.textAlign='center';R.calcs.forEach((c,i)=>g.fillText('₹'+c.collected.toLocaleString('en-IN'),P+nameW+dayW*i+dayW/2,y+39));if(multi){g.fillStyle='#475467';g.fillText('₹'+R.total.toLocaleString('en-IN'),W-P-payW-totW/2,y+39)}
   if(payW)g.fillStyle=acc,g.fillText('₹'+r2(ADJ.reduce((a,x)=>a+Math.max(0,x.due),0)).toLocaleString('en-IN'),W-P-payW/2,y+39);
@@ -5268,7 +5273,7 @@ function openAutopilot(){if(!isOrg)return;const A=AUTO(),W=['Sun','Mon','Tue','W
   const J=[['poll','🗳️','Create next week’s poll','Copies last week’s dates and times and opens voting on the day below','☁️'],['remind','🔔','Voting reminders','Phone alert to players who haven’t voted, on your reminder days','☁️'],['last','⏰','Last call','Alert 1 hour before voting closes, to anyone who hasn’t voted','☁️'],
     ['courts','🏟️','Fill in courts when voting closes','Uses the Yes votes, then reminds you to confirm with the venue','📱'],['guests','👥','Approve guests who fit','2 days before the game, guests who fit the courts are approved; waitlisted guests move up','📱'],
     ['pass','🎟️','Entry pass alerts','Pass the moment someone votes Yes, a kind cancellation if they switch to No','☁️'],['game','🏸','Game reminder','Alert before the game (hours set in Messages) to Yes voters, with their pass','☁️'],['thanks','💚','Thank-you after the game','“Thanks for playing” to the day’s players','☁️'],
-    ['carry','⏭','Carried expenses','Waiting expenses (like drinks paid early) go into the next game day’s bill','📱'],['dues','💸','Payment reminders','Alert to players who owe, on the payment reminder days in Messages','☁️'],['house','🧹','Housekeeping','Ideas & problems waiting 14 days for clarification are closed as abandoned','📱']];
+    ['carry','⏭','Carried expenses','Waiting expenses (like drinks paid early) go into the next game day’s bill','📱'],['dues','💸','Payment reminders','Alert to players who owe, on the payment reminder days in Messages','☁️'],['avo','🥑','Avokudos reminders','On the 1st and 15th of each month at 10 AM: “share Avokudos with someone who played well, helped or appreciated you”','☁️'],['house','🧹','Housekeeping','Ideas & problems waiting 14 days for clarification are closed as abandoned','📱']];
   const bg=sheetOpen(`<div class="sheet-h"><span class="ini">🤖</span><div><b>Autopilot</b><small>What the app does by itself · organizers only</small></div><button class="iconbtn" id="whoclose" aria-label="Close">${ic('x')}</button></div>
     <div class="row" style="border-top:0"><div class="l"><b>Autopilot</b><small>Turn everything off in one go</small></div><label class="switch"><input type="checkbox" id="ap_on" ${A.on!==false?'checked':''}><i></i></label></div>
     ${J.map(([k,e,l,d,w])=>`<div class="row"><div class="l"><b>${e} ${l}</b><small>${d}</small>${k==='poll'?`<div style="display:flex;gap:6px;margin-top:6px"><select class="txt" id="ap_dow" style="width:auto">${[1,2,3,4,5,6,0].map(x=>`<option value="${x}" ${+A.poll.dow===x?'selected':''}>${W[x]}</option>`).join('')}</select><input class="txt" type="time" id="ap_at" value="${esc(A.poll.at)}" style="width:118px"></div>`:''}</div><label class="switch"><input type="checkbox" data-ap="${k}" ${(k==='poll'?A.poll.on:A[k])?'checked':''}><i></i></label></div>`).join('')}
